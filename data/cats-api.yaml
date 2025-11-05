@@ -1,0 +1,746 @@
+openapi: 3.0.3
+info:
+  title: Cats Management API
+  description: |
+    A comprehensive API for managing cats in a cat shelter or veterinary system.
+    This API allows you to create, retrieve, update, and manage cat records with
+    detailed information about each cat's characteristics and health status.
+  version: 1.0.0
+  contact:
+    name: Cat Shelter API Support
+    email: support@catshelter.example.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: https://api.catshelter.example.com/v1
+    description: Production server
+  - url: https://staging-api.catshelter.example.com/v1
+    description: Staging server
+
+paths:
+  /cats:
+    get:
+      summary: List all cats
+      description: |
+        Retrieve a paginated list of all cats in the system. You can filter by various
+        attributes like cat type, color, age range, or availability status.
+      operationId: listCats
+      tags:
+        - Cats
+      parameters:
+        - name: type
+          in: query
+          description: Filter cats by breed/type
+          required: false
+          schema:
+            $ref: '#/components/schemas/CatType'
+        - name: color
+          in: query
+          description: Filter cats by color
+          required: false
+          schema:
+            $ref: '#/components/schemas/CatColor'
+        - name: minAge
+          in: query
+          description: Minimum age in months
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 300
+        - name: maxAge
+          in: query
+          description: Maximum age in months
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 300
+        - name: available
+          in: query
+          description: Filter by adoption availability
+          required: false
+          schema:
+            type: boolean
+        - name: page
+          in: query
+          description: Page number for pagination
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          description: Number of cats per page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Successfully retrieved list of cats
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cats:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Cat'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationInfo'
+              examples:
+                example1:
+                  summary: Sample cats list
+                  value:
+                    cats:
+                      - id: "cat-001"
+                        name: "Whiskers"
+                        type: "Persian"
+                        color: "White"
+                        age: 24
+                        weight: 4.2
+                        isAvailableForAdoption: true
+                        createdAt: "2024-01-15T10:30:00Z"
+                      - id: "cat-002"
+                        name: "Shadow"
+                        type: "Maine Coon"
+                        color: "Black"
+                        age: 36
+                        weight: 6.8
+                        isAvailableForAdoption: false
+                        createdAt: "2024-02-20T14:45:00Z"
+                    pagination:
+                      page: 1
+                      limit: 20
+                      total: 2
+                      hasNext: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    post:
+      summary: Add a new cat
+      description: |
+        Register a new cat in the system. This endpoint is typically used when
+        a new cat arrives at the shelter or veterinary clinic.
+      operationId: createCat
+      tags:
+        - Cats
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCatRequest'
+            examples:
+              example1:
+                summary: New Persian cat
+                value:
+                  name: "Fluffy"
+                  type: "Persian"
+                  color: "Orange"
+                  age: 18
+                  weight: 3.8
+                  description: "A gentle and friendly Persian cat looking for a loving home"
+                  medicalNotes: "Up to date on all vaccinations"
+      responses:
+        '201':
+          description: Cat successfully created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cat'
+              examples:
+                example1:
+                  summary: Newly created cat
+                  value:
+                    id: "cat-003"
+                    name: "Fluffy"
+                    type: "Persian"
+                    color: "Orange"
+                    age: 18
+                    weight: 3.8
+                    description: "A gentle and friendly Persian cat looking for a loving home"
+                    medicalNotes: "Up to date on all vaccinations"
+                    isAvailableForAdoption: true
+                    createdAt: "2024-11-05T15:30:00Z"
+                    updatedAt: "2024-11-05T15:30:00Z"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /cats/{catId}:
+    get:
+      summary: Get a specific cat
+      description: |
+        Retrieve detailed information about a specific cat by its unique identifier.
+        This includes all cat attributes, medical history, and adoption status.
+      operationId: getCatById
+      tags:
+        - Cats
+      parameters:
+        - name: catId
+          in: path
+          required: true
+          description: Unique identifier for the cat
+          schema:
+            type: string
+            pattern: '^cat-[0-9]+$'
+            example: "cat-001"
+      responses:
+        '200':
+          description: Cat details retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cat'
+              examples:
+                example1:
+                  summary: Detailed cat information
+                  value:
+                    id: "cat-001"
+                    name: "Whiskers"
+                    type: "Persian"
+                    color: "White"
+                    age: 24
+                    weight: 4.2
+                    description: "A beautiful white Persian cat with striking blue eyes"
+                    medicalNotes: "Healthy, all vaccinations current. Minor dental cleaning needed."
+                    isAvailableForAdoption: true
+                    createdAt: "2024-01-15T10:30:00Z"
+                    updatedAt: "2024-10-15T09:20:00Z"
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    put:
+      summary: Update a cat's information
+      description: |
+        Update all information for a specific cat. This is a complete replacement
+        of the cat's data, so all fields should be provided.
+      operationId: updateCat
+      tags:
+        - Cats
+      parameters:
+        - name: catId
+          in: path
+          required: true
+          description: Unique identifier for the cat
+          schema:
+            type: string
+            pattern: '^cat-[0-9]+$'
+            example: "cat-001"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCatRequest'
+            examples:
+              example1:
+                summary: Update cat information
+                value:
+                  name: "Whiskers Jr."
+                  type: "Persian"
+                  color: "White"
+                  age: 25
+                  weight: 4.5
+                  description: "A beautiful white Persian cat with striking blue eyes, very social"
+                  medicalNotes: "Healthy, all vaccinations current. Dental cleaning completed."
+                  isAvailableForAdoption: false
+      responses:
+        '200':
+          description: Cat updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cat'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    patch:
+      summary: Partially update a cat's information
+      description: |
+        Update specific fields of a cat's information. Only the provided fields
+        will be updated, others will remain unchanged.
+      operationId: patchCat
+      tags:
+        - Cats
+      parameters:
+        - name: catId
+          in: path
+          required: true
+          description: Unique identifier for the cat
+          schema:
+            type: string
+            pattern: '^cat-[0-9]+$'
+            example: "cat-001"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchCatRequest'
+            examples:
+              example1:
+                summary: Update adoption status
+                value:
+                  isAvailableForAdoption: false
+              example2:
+                summary: Update medical notes
+                value:
+                  medicalNotes: "Recent checkup completed. All healthy."
+                  weight: 4.3
+      responses:
+        '200':
+          description: Cat updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cat'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    delete:
+      summary: Remove a cat from the system
+      description: |
+        Remove a cat record from the system. This should typically only be used
+        when a cat has been permanently adopted or in other exceptional circumstances.
+        Consider updating the adoption status instead of deletion in most cases.
+      operationId: deleteCat
+      tags:
+        - Cats
+      parameters:
+        - name: catId
+          in: path
+          required: true
+          description: Unique identifier for the cat
+          schema:
+            type: string
+            pattern: '^cat-[0-9]+$'
+            example: "cat-001"
+      responses:
+        '204':
+          description: Cat successfully removed
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /cats/{catId}/medical-records:
+    get:
+      summary: Get cat's medical history
+      description: Retrieve the complete medical history for a specific cat
+      operationId: getCatMedicalRecords
+      tags:
+        - Medical Records
+      parameters:
+        - name: catId
+          in: path
+          required: true
+          description: Unique identifier for the cat
+          schema:
+            type: string
+            pattern: '^cat-[0-9]+$'
+      responses:
+        '200':
+          description: Medical records retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MedicalRecord'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    Cat:
+      type: object
+      required:
+        - id
+        - name
+        - type
+        - color
+        - age
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier for the cat
+          pattern: '^cat-[0-9]+$'
+          example: "cat-001"
+        name:
+          type: string
+          description: The cat's name
+          minLength: 1
+          maxLength: 50
+          example: "Whiskers"
+        type:
+          $ref: '#/components/schemas/CatType'
+        color:
+          $ref: '#/components/schemas/CatColor'
+        age:
+          type: integer
+          description: Age in months
+          minimum: 0
+          maximum: 300
+          example: 24
+        weight:
+          type: number
+          format: float
+          description: Weight in kilograms
+          minimum: 0.1
+          maximum: 20.0
+          example: 4.2
+        description:
+          type: string
+          description: Detailed description of the cat
+          maxLength: 500
+          example: "A friendly and playful cat who loves attention"
+        medicalNotes:
+          type: string
+          description: Medical notes and health information
+          maxLength: 1000
+          example: "Up to date on all vaccinations, healthy"
+        isAvailableForAdoption:
+          type: boolean
+          description: Whether the cat is available for adoption
+          default: true
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+          description: When the cat record was created
+          example: "2024-01-15T10:30:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the cat record was last updated
+          example: "2024-10-15T09:20:00Z"
+
+    CreateCatRequest:
+      type: object
+      required:
+        - name
+        - type
+        - color
+        - age
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: "Fluffy"
+        type:
+          $ref: '#/components/schemas/CatType'
+        color:
+          $ref: '#/components/schemas/CatColor'
+        age:
+          type: integer
+          minimum: 0
+          maximum: 300
+          example: 18
+        weight:
+          type: number
+          format: float
+          minimum: 0.1
+          maximum: 20.0
+          example: 3.8
+        description:
+          type: string
+          maxLength: 500
+          example: "A gentle and friendly cat"
+        medicalNotes:
+          type: string
+          maxLength: 1000
+          example: "Healthy, vaccinated"
+
+    UpdateCatRequest:
+      type: object
+      required:
+        - name
+        - type
+        - color
+        - age
+        - isAvailableForAdoption
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        type:
+          $ref: '#/components/schemas/CatType'
+        color:
+          $ref: '#/components/schemas/CatColor'
+        age:
+          type: integer
+          minimum: 0
+          maximum: 300
+        weight:
+          type: number
+          format: float
+          minimum: 0.1
+          maximum: 20.0
+        description:
+          type: string
+          maxLength: 500
+        medicalNotes:
+          type: string
+          maxLength: 1000
+        isAvailableForAdoption:
+          type: boolean
+
+    PatchCatRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        type:
+          $ref: '#/components/schemas/CatType'
+        color:
+          $ref: '#/components/schemas/CatColor'
+        age:
+          type: integer
+          minimum: 0
+          maximum: 300
+        weight:
+          type: number
+          format: float
+          minimum: 0.1
+          maximum: 20.0
+        description:
+          type: string
+          maxLength: 500
+        medicalNotes:
+          type: string
+          maxLength: 1000
+        isAvailableForAdoption:
+          type: boolean
+
+    CatType:
+      type: string
+      description: Breed or type of cat
+      enum:
+        - "Persian"
+        - "Maine Coon"
+        - "Siamese"
+        - "British Shorthair"
+        - "Ragdoll"
+        - "Abyssinian"
+        - "Scottish Fold"
+        - "Sphynx"
+        - "Bengal"
+        - "Russian Blue"
+        - "American Shorthair"
+        - "Mixed Breed"
+        - "Unknown"
+      example: "Persian"
+
+    CatColor:
+      type: string
+      description: Primary color of the cat
+      enum:
+        - "Black"
+        - "White"
+        - "Gray"
+        - "Orange"
+        - "Brown"
+        - "Cream"
+        - "Calico"
+        - "Tabby"
+        - "Tortoiseshell"
+        - "Tuxedo"
+        - "Silver"
+        - "Blue"
+        - "Mixed"
+      example: "White"
+
+    MedicalRecord:
+      type: object
+      required:
+        - id
+        - catId
+        - date
+        - type
+        - description
+        - veterinarian
+      properties:
+        id:
+          type: string
+          example: "med-001"
+        catId:
+          type: string
+          example: "cat-001"
+        date:
+          type: string
+          format: date
+          example: "2024-10-15"
+        type:
+          type: string
+          enum:
+            - "Vaccination"
+            - "Checkup"
+            - "Surgery"
+            - "Treatment"
+            - "Emergency"
+          example: "Vaccination"
+        description:
+          type: string
+          example: "Annual vaccination and health checkup"
+        veterinarian:
+          type: string
+          example: "Dr. Sarah Johnson"
+        cost:
+          type: number
+          format: float
+          minimum: 0
+          example: 85.50
+        notes:
+          type: string
+          example: "Cat responded well to treatment"
+
+    PaginationInfo:
+      type: object
+      required:
+        - page
+        - limit
+        - total
+        - hasNext
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        limit:
+          type: integer
+          minimum: 1
+          example: 20
+        total:
+          type: integer
+          minimum: 0
+          example: 45
+        hasNext:
+          type: boolean
+          example: true
+
+    Error:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error code
+          example: "VALIDATION_ERROR"
+        message:
+          type: string
+          description: Human-readable error message
+          example: "The provided cat age is invalid"
+        details:
+          type: object
+          description: Additional error details
+          additionalProperties: true
+
+  responses:
+    BadRequest:
+      description: Bad request - invalid parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            example1:
+              summary: Invalid query parameter
+              value:
+                error: "BAD_REQUEST"
+                message: "Invalid age range: minAge cannot be greater than maxAge"
+
+    NotFound:
+      description: Cat not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            example1:
+              summary: Cat not found
+              value:
+                error: "NOT_FOUND"
+                message: "Cat with ID 'cat-999' not found"
+
+    ValidationError:
+      description: Validation error in request body
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            example1:
+              summary: Missing required field
+              value:
+                error: "VALIDATION_ERROR"
+                message: "Missing required field: name"
+                details:
+                  field: "name"
+                  required: true
+
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            example1:
+              summary: Server error
+              value:
+                error: "INTERNAL_ERROR"
+                message: "An unexpected error occurred"
+
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key for authentication
+
+security:
+  - ApiKeyAuth: []
+
+tags:
+  - name: Cats
+    description: Operations related to cat management
+  - name: Medical Records
+    description: Operations related to cat medical records

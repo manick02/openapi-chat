@@ -1,0 +1,8 @@
+pyproject.toml
+src/openapi_chat.egg-info/PKG-INFO
+src/openapi_chat.egg-info/SOURCES.txt
+src/openapi_chat.egg-info/dependency_links.txt
+src/openapi_chat.egg-info/requires.txt
+src/openapi_chat.egg-info/top_level.txt
+src/parsers/__init__.py
+src/parsers/openapi_parser.py

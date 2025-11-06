@@ -7,7 +7,7 @@ from pathlib import Path
 # Add the src directory to Python path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from parsers import OpenAPIParser, parse_openapi_spec
+from parsers import OpenAPIParser, parse_openapi_spec, get_specs_summary
 
 
 class TestOpenAPIParser:

@@ -130,15 +130,22 @@ format() {
     print_success "Code formatted"
 }
 
-# Parse a custom OpenAPI spec
+# Parse a custom OpenAPI spec or directory of specs
 parse() {
     check_venv
     if [[ $# -eq 0 ]]; then
-        print_error "Usage: ./dev.sh parse <path-to-openapi-spec>"
+        print_error "Usage: ./dev.sh parse <path-to-openapi-spec-or-directory>"
+        print_warning "Examples:"
+        print_warning "  ./dev.sh parse data/cats-api.yaml        # Single API spec"
+        print_warning "  ./dev.sh parse data/                     # Directory with multiple specs"
         exit 1
     fi
     
-    print_header "Parsing OpenAPI specification: $1"
+    if [[ -d "$1" ]]; then
+        print_header "Parsing multiple OpenAPI specifications from directory: $1"
+    else
+        print_header "Parsing OpenAPI specification: $1"
+    fi
     python -m src.parsers.openapi_parser "$1"
 }
 
@@ -155,7 +162,7 @@ help() {
     echo "  demo      - Run the demo script"
     echo "  lint      - Check code quality"
     echo "  format    - Format code"
-    echo "  parse     - Parse a custom OpenAPI spec"
+    echo "  parse     - Parse OpenAPI spec(s) - supports files and directories"
     echo "  help      - Show this help message"
     echo ""
     echo "Examples:"
@@ -163,7 +170,8 @@ help() {
     echo "  source venv/bin/activate"
     echo "  ./dev.sh install"
     echo "  ./dev.sh test"
-    echo "  ./dev.sh parse data/cats-api.yaml"
+    echo "  ./dev.sh parse data/cats-api.yaml        # Parse single API"
+    echo "  ./dev.sh parse data/                     # Parse all APIs in directory"
 }
 
 # Main command dispatcher

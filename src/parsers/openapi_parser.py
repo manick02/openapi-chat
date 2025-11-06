@@ -3,11 +3,14 @@ OpenAPI specification parser for extracting path information.
 
 This module provides functionality to parse OpenAPI 3.x and Swagger 2.0 specifications
 and extract path objects that can be used for creating embeddings and storing in vector stores.
+Supports both single files and directories containing multiple OpenAPI specifications.
 """
 
 import yaml
 import json
-from typing import Dict, List, Any, Optional, Union
+import os
+import glob
+from typing import Dict, List, Any, Optional, Union, Tuple
 from pathlib import Path
 
 
@@ -15,100 +18,251 @@ class OpenAPIParser:
     """Parser for OpenAPI specifications to extract path information for RAG processing."""
     
     def __init__(self):
-        self.spec: Optional[Dict[str, Any]] = None
-        self.openapi_version: Optional[str] = None
+        self.specs: List[Dict[str, Any]] = []  # Changed to support multiple specs
+        self.spec_metadata: List[Dict[str, str]] = []  # Track metadata for each spec
     
-    def load_spec(self, file_path: Union[str, Path]) -> Dict[str, Any]:
+    def _is_openapi_file(self, file_path: Path) -> bool:
         """
-        Load OpenAPI specification from a file.
+        Check if a file is likely an OpenAPI specification based on extension and content.
         
         Args:
-            file_path: Path to the OpenAPI specification file (JSON or YAML)
+            file_path: Path to the file to check
             
         Returns:
-            The loaded OpenAPI specification as a dictionary
+            True if the file appears to be an OpenAPI spec
+        """
+        # Check file extension
+        if file_path.suffix.lower() not in ['.yaml', '.yml', '.json']:
+            return False
+        
+        # Check if filename suggests OpenAPI spec
+        filename_lower = file_path.name.lower()
+        openapi_indicators = [
+            'openapi', 'swagger', 'api', 'spec', 'schema'
+        ]
+        
+        # If filename contains OpenAPI indicators, it's likely a spec
+        if any(indicator in filename_lower for indicator in openapi_indicators):
+            return True
+        
+        # For other files, do a quick content check
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                content = f.read(1000)  # Read first 1000 characters
+                content_lower = content.lower()
+                # Look for OpenAPI/Swagger indicators in content
+                return any(indicator in content_lower for indicator in ['openapi', 'swagger', 'paths:'])
+        except Exception:
+            return False
+    
+    def _discover_openapi_files(self, directory: Path) -> List[Path]:
+        """
+        Discover OpenAPI specification files in a directory.
+        
+        Args:
+            directory: Directory to search for OpenAPI files
+            
+        Returns:
+            List of paths to potential OpenAPI specification files
+        """
+        openapi_files = []
+        
+        # Common OpenAPI file patterns
+        patterns = [
+            '*.yaml', '*.yml', '*.json',
+            '**/openapi.*', '**/swagger.*', 
+            '**/api.*', '**/*api*.yaml', '**/*api*.yml', '**/*api*.json'
+        ]
+        
+        for pattern in patterns:
+            for file_path in directory.glob(pattern):
+                if file_path.is_file() and self._is_openapi_file(file_path):
+                    openapi_files.append(file_path)
+        
+        # Remove duplicates while preserving order
+        seen = set()
+        unique_files = []
+        for file_path in openapi_files:
+            if file_path not in seen:
+                seen.add(file_path)
+                unique_files.append(file_path)
+        
+        return unique_files
+    
+    def _load_single_spec(self, file_path: Path) -> Tuple[Dict[str, Any], Dict[str, str]]:
+        """
+        Load a single OpenAPI specification from a file.
+        
+        Args:
+            file_path: Path to the OpenAPI specification file
+            
+        Returns:
+            Tuple of (spec_dict, metadata_dict)
             
         Raises:
-            FileNotFoundError: If the file doesn't exist
             ValueError: If the file format is not supported or invalid
         """
-        file_path = Path(file_path)
-        
-        if not file_path.exists():
-            raise FileNotFoundError(f"OpenAPI spec file not found: {file_path}")
-        
         try:
             with open(file_path, 'r', encoding='utf-8') as f:
                 if file_path.suffix.lower() in ['.yaml', '.yml']:
-                    self.spec = yaml.safe_load(f)
+                    spec = yaml.safe_load(f)
                 elif file_path.suffix.lower() == '.json':
-                    self.spec = json.load(f)
+                    spec = json.load(f)
                 else:
                     # Try to parse as YAML first, then JSON
                     content = f.read()
                     try:
-                        self.spec = yaml.safe_load(content)
+                        spec = yaml.safe_load(content)
                     except yaml.YAMLError:
-                        self.spec = json.loads(content)
+                        spec = json.loads(content)
                         
         except (yaml.YAMLError, json.JSONDecodeError) as e:
-            raise ValueError(f"Invalid OpenAPI specification format: {e}")
+            raise ValueError(f"Invalid OpenAPI specification format in {file_path}: {e}")
         
         # Validate basic structure
-        if not isinstance(self.spec, dict):
-            raise ValueError("OpenAPI specification must be a dictionary")
+        if not isinstance(spec, dict):
+            raise ValueError(f"OpenAPI specification in {file_path} must be a dictionary")
         
         # Determine OpenAPI version
-        if 'openapi' in self.spec:
-            self.openapi_version = self.spec['openapi']
-        elif 'swagger' in self.spec:
-            self.openapi_version = self.spec['swagger']
+        openapi_version = None
+        if 'openapi' in spec:
+            openapi_version = spec['openapi']
+        elif 'swagger' in spec:
+            openapi_version = spec['swagger']
         else:
-            raise ValueError("Invalid OpenAPI specification: missing 'openapi' or 'swagger' field")
+            raise ValueError(f"Invalid OpenAPI specification in {file_path}: missing 'openapi' or 'swagger' field")
         
-        return self.spec
+        # Create metadata
+        metadata = {
+            'file_path': str(file_path),
+            'file_name': file_path.name,
+            'openapi_version': openapi_version,
+            'title': spec.get('info', {}).get('title', 'Unknown API'),
+            'version': spec.get('info', {}).get('version', 'Unknown')
+        }
+        
+        return spec, metadata
+    
+    def load_spec(self, path: Union[str, Path]) -> List[Dict[str, Any]]:
+        """
+        Load OpenAPI specification(s) from a file or directory.
+        
+        Args:
+            path: Path to an OpenAPI specification file or directory containing specs
+            
+        Returns:
+            List of loaded OpenAPI specifications
+            
+        Raises:
+            FileNotFoundError: If the path doesn't exist
+            ValueError: If no valid OpenAPI specs are found or if file format is invalid
+        """
+        path = Path(path)
+        
+        if not path.exists():
+            raise FileNotFoundError(f"Path not found: {path}")
+        
+        # Clear previous specs
+        self.specs = []
+        self.spec_metadata = []
+        
+        if path.is_file():
+            # Single file mode
+            spec, metadata = self._load_single_spec(path)
+            self.specs.append(spec)
+            self.spec_metadata.append(metadata)
+        
+        elif path.is_dir():
+            # Directory mode - discover and load all OpenAPI specs
+            openapi_files = self._discover_openapi_files(path)
+            
+            if not openapi_files:
+                raise ValueError(f"No OpenAPI specification files found in directory: {path}")
+            
+            successful_loads = 0
+            errors = []
+            
+            for file_path in openapi_files:
+                try:
+                    spec, metadata = self._load_single_spec(file_path)
+                    self.specs.append(spec)
+                    self.spec_metadata.append(metadata)
+                    successful_loads += 1
+                except Exception as e:
+                    errors.append(f"{file_path}: {e}")
+            
+            if successful_loads == 0:
+                error_msg = f"No valid OpenAPI specifications found in {path}. Errors:\n" + "\n".join(errors)
+                raise ValueError(error_msg)
+            
+            if errors:
+                print(f"Warning: {len(errors)} files failed to load:")
+                for error in errors:
+                    print(f"  - {error}")
+        
+        else:
+            raise ValueError(f"Path must be a file or directory: {path}")
+        
+        return self.specs
+    
+    def get_loaded_specs_info(self) -> List[Dict[str, str]]:
+        """
+        Get information about loaded specifications.
+        
+        Returns:
+            List of metadata for each loaded specification
+        """
+        return self.spec_metadata.copy()
     
     def get_paths_info(self) -> List[Dict[str, Any]]:
         """
-        Extract all path information from the loaded OpenAPI specification.
+        Extract all path information from all loaded OpenAPI specifications.
         
         Returns:
             List of dictionaries containing path information suitable for embedding
             
         Raises:
-            ValueError: If no specification is loaded
+            ValueError: If no specifications are loaded
         """
-        if not self.spec:
-            raise ValueError("No OpenAPI specification loaded. Call load_spec() first.")
+        if not self.specs:
+            raise ValueError("No OpenAPI specifications loaded. Call load_spec() first.")
         
-        paths_info = []
-        paths = self.spec.get('paths', {})
+        all_paths_info = []
         
-        for path, path_item in paths.items():
-            # Extract path-level information
-            path_info = {
-                'path': path,
-                'full_path': path,
-                'path_summary': path_item.get('summary', ''),
-                'path_description': path_item.get('description', ''),
-                'operations': []
-            }
+        for spec_index, spec in enumerate(self.specs):
+            spec_metadata = self.spec_metadata[spec_index]
+            paths = spec.get('paths', {})
             
-            # Extract operation information for each HTTP method
-            http_methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']
-            
-            for method in http_methods:
-                if method in path_item:
-                    operation = path_item[method]
-                    operation_info = self._extract_operation_info(path, method, operation)
-                    path_info['operations'].append(operation_info)
-            
-            # Add path info even if no operations (for documentation purposes)
-            paths_info.append(path_info)
+            for path, path_item in paths.items():
+                # Extract path-level information
+                path_info = {
+                    'path': path,
+                    'full_path': path,
+                    'path_summary': path_item.get('summary', ''),
+                    'path_description': path_item.get('description', ''),
+                    'operations': [],
+                    # Add source information for multi-spec support
+                    'source_file': spec_metadata['file_path'],
+                    'source_api': spec_metadata['title'],
+                    'source_version': spec_metadata['version'],
+                    'openapi_version': spec_metadata['openapi_version']
+                }
+                
+                # Extract operation information for each HTTP method
+                http_methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']
+                
+                for method in http_methods:
+                    if method in path_item:
+                        operation = path_item[method]
+                        operation_info = self._extract_operation_info(path, method, operation, spec_metadata)
+                        path_info['operations'].append(operation_info)
+                
+                # Add path info even if no operations (for documentation purposes)
+                all_paths_info.append(path_info)
         
-        return paths_info
+        return all_paths_info
     
-    def _extract_operation_info(self, path: str, method: str, operation: Dict[str, Any]) -> Dict[str, Any]:
+    def _extract_operation_info(self, path: str, method: str, operation: Dict[str, Any], spec_metadata: Dict[str, str]) -> Dict[str, Any]:
         """
         Extract detailed information from an operation.
         
@@ -116,6 +270,7 @@ class OpenAPIParser:
             path: The API path
             method: HTTP method
             operation: Operation dictionary from OpenAPI spec
+            spec_metadata: Metadata about the source specification
             
         Returns:
             Dictionary containing operation information
@@ -201,6 +356,10 @@ class OpenAPIParser:
         """
         text_parts = []
         
+        # Add source information for multi-spec support
+        if path_info.get('source_api'):
+            text_parts.append(f"API: {path_info['source_api']}")
+        
         # Add path information
         text_parts.append(f"API Endpoint: {path_info['path']}")
         
@@ -259,13 +418,13 @@ class OpenAPIParser:
     
     def get_all_searchable_texts(self) -> List[Dict[str, Any]]:
         """
-        Get all path information as searchable text documents.
+        Get all path information as searchable text documents from all loaded specifications.
         
         Returns:
             List of dictionaries with 'content' and 'metadata' for each path
         """
-        if not self.spec:
-            raise ValueError("No OpenAPI specification loaded. Call load_spec() first.")
+        if not self.specs:
+            raise ValueError("No OpenAPI specifications loaded. Call load_spec() first.")
         
         paths_info = self.get_paths_info()
         documents = []
@@ -279,7 +438,10 @@ class OpenAPIParser:
                 'operations': [op['method'] for op in path_info.get('operations', [])],
                 'tags': list(set([tag for op in path_info.get('operations', []) for tag in op.get('tags', [])])),
                 'source': 'openapi_spec',
-                'openapi_version': self.openapi_version
+                'source_file': path_info.get('source_file', 'unknown'),
+                'source_api': path_info.get('source_api', 'Unknown API'),
+                'source_version': path_info.get('source_version', 'Unknown'),
+                'openapi_version': path_info.get('openapi_version', 'Unknown')
             }
             
             documents.append({
@@ -290,45 +452,105 @@ class OpenAPIParser:
         return documents
 
 
-def parse_openapi_spec(file_path: Union[str, Path]) -> List[Dict[str, Any]]:
+def parse_openapi_spec(path: Union[str, Path]) -> List[Dict[str, Any]]:
     """
-    Convenience function to parse an OpenAPI spec and return searchable documents.
+    Convenience function to parse OpenAPI spec(s) and return searchable documents.
     
     Args:
-        file_path: Path to the OpenAPI specification file
+        path: Path to an OpenAPI specification file or directory containing specs
         
     Returns:
         List of documents ready for embedding and vector storage
     """
     parser = OpenAPIParser()
-    parser.load_spec(file_path)
+    parser.load_spec(path)
     return parser.get_all_searchable_texts()
 
 
+def get_specs_summary(path: Union[str, Path]) -> Dict[str, Any]:
+    """
+    Get a summary of OpenAPI specifications in a file or directory.
+    
+    Args:
+        path: Path to an OpenAPI specification file or directory
+        
+    Returns:
+        Summary information about the loaded specifications
+    """
+    parser = OpenAPIParser()
+    parser.load_spec(path)
+    
+    specs_info = parser.get_loaded_specs_info()
+    paths_info = parser.get_paths_info()
+    
+    # Count paths by API
+    api_path_counts = {}
+    for path_info in paths_info:
+        api_name = path_info.get('source_api', 'Unknown API')
+        if api_name not in api_path_counts:
+            api_path_counts[api_name] = 0
+        api_path_counts[api_name] += 1
+    
+    return {
+        'total_specs': len(specs_info),
+        'total_paths': len(paths_info),
+        'specs': specs_info,
+        'api_path_counts': api_path_counts
+    }
+
+
 if __name__ == "__main__":
-    # Example usage
+    # Command-line interface for testing
     import sys
     
     if len(sys.argv) > 1:
         spec_path = sys.argv[1]
     else:
-        # Use the default cats API spec
-        spec_path = "../../data/cats-api.yaml"
+        # Use the default data directory
+        spec_path = "data/"
     
     try:
-        parser = OpenAPIParser()
-        parser.load_spec(spec_path)
+        print(f"🔍 Analyzing: {spec_path}")
         
-        print(f"Loaded OpenAPI {parser.openapi_version} specification")
-        print(f"Found {len(parser.get_paths_info())} paths")
+        if os.path.isdir(spec_path):
+            print("📂 Directory mode: Processing multiple OpenAPI specifications")
+            summary = get_specs_summary(spec_path)
+            print(f"✅ Found {summary['total_specs']} API specifications:")
+            for api_name, path_count in summary['api_path_counts'].items():
+                print(f"  📝 {api_name}: {path_count} endpoints")
+            print(f"🛤️  Total endpoints: {summary['total_paths']}")
+            
+            # Generate documents
+            documents = parse_openapi_spec(spec_path)
+            print(f"📄 Generated {len(documents)} searchable documents")
+            
+        else:
+            print("📄 Single file mode: Processing one OpenAPI specification")
+            parser = OpenAPIParser()
+            specs = parser.load_spec(spec_path)
+            
+            specs_info = parser.get_loaded_specs_info()
+            if specs_info:
+                info = specs_info[0]
+                print(f"✅ Loaded: {info['title']} (OpenAPI {info['openapi_version']})")
+            
+            paths_info = parser.get_paths_info()
+            print(f"🛤️  Found {len(paths_info)} paths")
+            
+            # Display searchable documents
+            documents = parser.get_all_searchable_texts()
+            print(f"📄 Generated {len(documents)} searchable documents")
         
-        # Display searchable documents
-        documents = parser.get_all_searchable_texts()
-        for i, doc in enumerate(documents):
-            print(f"\n--- Document {i+1} ---")
-            print(f"Path: {doc['metadata']['path']}")
-            print(f"Operations: {doc['metadata']['operations']}")
-            print(f"Content preview: {doc['content'][:200]}...")
+        # Show sample document
+        if documents:
+            print(f"\n📋 Sample Document:")
+            sample_doc = documents[0]
+            print(f"Source API: {sample_doc['metadata']['source_api']}")
+            print(f"Path: {sample_doc['metadata']['path']}")
+            print(f"Operations: {sample_doc['metadata']['operations']}")
+            print(f"Content preview: {sample_doc['content'][:300]}...")
             
     except Exception as e:
-        print(f"Error: {e}")
+        print(f"❌ Error: {e}")
+        import traceback
+        traceback.print_exc()

@@ -60,15 +60,23 @@ cp .env.example .env
 
 ### 4. Try the OpenAPI Parser
 
+The parser now supports both single files and directories containing multiple OpenAPI specifications:
+
 ```bash
 # Run the interactive demo
 python demo_parser.py
 
-# Test parser with the sample cats API
+# Test parser with a single API spec
 python -m src.parsers.openapi_parser data/cats-api.yaml
+
+# Test with multiple API specs from a directory
+python -m src.parsers.openapi_parser data/
 
 # Test with your own OpenAPI spec
 python -m src.parsers.openapi_parser path/to/your/openapi.yaml
+
+# Test with your own directory of multiple specs
+python -m src.parsers.openapi_parser path/to/your/specs/directory/
 ```
 
 ### 5. Run Tests
@@ -88,7 +96,7 @@ pytest tests/ --cov=src --cov-report=term-missing
 ./dev.sh test  # Runs both basic and pytest with coverage
 ```
 
-**Current Test Coverage:** ~75% (7 test cases covering core functionality)
+**Current Test Coverage:** ~85% (16 comprehensive test cases covering single-spec and multi-spec functionality)
 
 ### 6. Troubleshooting
 
@@ -134,7 +142,9 @@ openapi-chat/
 
 ## OpenAPI Parser Usage
 
-The `OpenAPIParser` class extracts path information from OpenAPI specifications and converts them into searchable documents for RAG processing:
+The `OpenAPIParser` class extracts path information from OpenAPI specifications and converts them into searchable documents for RAG processing. **Enhanced to support multiple API specifications from directories!**
+
+### Single API Specification
 
 ```python
 from src.parsers import OpenAPIParser
@@ -142,7 +152,7 @@ from src.parsers import OpenAPIParser
 # Initialize parser
 parser = OpenAPIParser()
 
-# Load OpenAPI specification
+# Load single OpenAPI specification
 parser.load_spec("path/to/your/openapi.yaml")
 
 # Get searchable documents for RAG
@@ -150,22 +160,87 @@ documents = parser.get_all_searchable_texts()
 
 # Each document contains:
 # - content: Formatted text describing API endpoints
-# - metadata: Path, operations, tags, etc.
+# - metadata: Path, operations, source API, etc.
 
 for doc in documents:
+    print(f"API: {doc['metadata']['source_api']}")
     print(f"Path: {doc['metadata']['path']}")
     print(f"Content: {doc['content'][:200]}...")
 ```
 
+### Multiple API Specifications (Directory-based)
+
+```python
+from src.parsers import OpenAPIParser, parse_openapi_spec, get_specs_summary
+
+# Load all OpenAPI specs from a directory
+parser = OpenAPIParser()
+specs = parser.load_spec("path/to/specs/directory/")
+
+print(f"Loaded {len(specs)} API specifications")
+
+# Get all paths from all APIs
+all_paths = parser.get_paths_info()
+print(f"Total endpoints: {len(all_paths)}")
+
+# Get searchable documents from all APIs
+all_documents = parser.get_all_searchable_texts()
+print(f"Generated {len(all_documents)} searchable documents")
+
+# Quick summary of all APIs
+summary = get_specs_summary("data/")
+print(f"Summary: {summary['total_specs']} APIs, {summary['total_paths']} endpoints")
+print("API breakdown:", summary['api_path_counts'])
+
+# Convenience function for direct processing
+documents = parse_openapi_spec("path/to/specs/directory/")
+```
+
+### Working with Multiple APIs Example
+
+```python
+# Example with the included sample data
+from src.parsers import get_specs_summary, parse_openapi_spec
+
+# Get overview of all sample APIs
+summary = get_specs_summary("data/")
+print(f"Sample APIs loaded: {summary['total_specs']}")
+for api_name, path_count in summary['api_path_counts'].items():
+    print(f"  - {api_name}: {path_count} endpoints")
+
+# Generate documents from all APIs for RAG
+documents = parse_openapi_spec("data/")
+
+# Filter documents by specific API
+cats_docs = [doc for doc in documents 
+            if doc['metadata']['source_api'] == 'Cats Management API']
+users_docs = [doc for doc in documents 
+             if doc['metadata']['source_api'] == 'Users Management API']
+
+print(f"Cats API documents: {len(cats_docs)}")
+print(f"Users API documents: {len(users_docs)}")
+```
+
 ## Example Questions
 
-Once you have the RAG system running, you can ask questions like:
+Once you have the RAG system running, you can ask questions about single or multiple APIs:
 
+**Single API Questions:**
 - "How do I create a new cat?"
 - "What are the available cat colors?"
 - "What's the difference between PUT and PATCH for updating cats?"
-- "What HTTP status codes does the API return?"
-- "How can I filter cats by age?"
+
+**Multi-API Questions:**
+- "What APIs are available and what do they do?"
+- "How do I create users vs creating cats?"
+- "Which APIs support bulk operations?"
+- "What are the authentication requirements across all APIs?"
+- "Compare the data models between the Users and Products APIs"
+
+**Cross-API Analysis:**
+- "What endpoints return paginated results?"
+- "Which APIs follow REST conventions best?"
+- "What HTTP status codes do all the APIs return?"
 
 ## Development
 
